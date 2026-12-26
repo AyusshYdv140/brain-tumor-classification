@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#172033;background:#f4f6f9;line-height:1.5}
+*{box-sizing:border-box}body{margin:0}main{max-width:1000px;margin:auto;padding:36px 22px}
+header{margin-bottom:22px}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.04em;margin:0}
+h2{font-size:18px;margin:0 0 14px}.sub{color:#56647a;margin-top:5px}.notice{background:#fff5e6;border:1px solid #e9d6ab;color:#694d1f;padding:12px 16px;border-radius:9px;margin:18px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:white;border:1px solid #dfe5ed;border-radius:12px;padding:20px;margin-bottom:18px}
+label{font-weight:650;font-size:14px;display:block;margin:12px 0 7px}select,input,button{font:inherit;width:100%;padding:10px;border:1px solid #cdd6e0;border-radius:7px;background:white}
+button{background:#164a87;color:white;border:0;font-weight:650;cursor:pointer;margin-top:12px}button:disabled{opacity:.44;cursor:not-allowed}
+.preview{display:none;width:100%;max-height:240px;object-fit:contain;background:#101722;border-radius:8px;margin-top:12px}
+p{margin:8px 0}#feedback{min-height:24px;color:#814017;font-size:14px}.metric{font-size:29px;font-weight:750;color:#184b83}.bar{height:8px;border-radius:5px;background:#dce8f5;overflow:hidden;margin:5px 0 12px}.bar>span{display:block;background:#2878b9;height:100%}
+.model{border-top:1px solid #e6eaf0;padding:9px 0;display:flex;justify-content:space-between;gap:12px;font-size:14px}.muted{color:#69778c;font-size:13px}
+.history{width:100%;border-collapse:collapse;font-size:13px}.history th,.history td{padding:8px;text-align:left;border-bottom:1px solid #e7ebf0}
+.scroll{overflow-x:auto}@media(max-width:700px){.grid{grid-template-columns:1fr}main{padding-top:22px}}
+</style>
+</head>
+<body><main>
+<header><h1>{{ title }}</h1><p class="sub">Compare deep-learning architectures and inspect local model predictions.</p></header>
+<div class="notice"><strong>Educational research only.</strong> Not intended for clinical diagnosis. Use de-identified research images only.</div>
+<div class="grid">
+  <section class="panel">
+  <h2>Run inference</h2>
+  <form id="predict">
+    <label for="model">Select model</label><select id="model" name="model" required></select>
+    <label for="image">Upload image</label><input id="image" name="image" type="file" accept="image/jpeg,image/png" required>
+    <img id="preview" class="preview" alt="Selected image preview">
+    <button id="submit" disabled>Analyze image</button>
+  </form><p id="feedback" role="status">Loading model status…</p>
+  </section>
+  <section class="panel"><h2>Prediction result</h2><div id="result"><p class="muted">Results will appear here after loading a trained model and analyzing an image.</p></div>
+  {% if gradcam %}<img id="overlay" class="preview" alt="Grad-CAM heatmap overlay"><p class="muted">Grad-CAM is an attention visualization, not a clinical explanation.</p>{% endif %}
+  </section>
+</div>
+<section class="panel"><h2>Model availability &amp; test metrics</h2><div id="models"></div><p class="muted">Metrics appear only after a saved checkpoint has been evaluated on your test split.</p></section>
+<section class="panel"><h2>Recent predictions</h2><div class="scroll"><table class="history"><thead><tr><th>Time (UTC)</th><th>Model</th><th>Class</th><th>Confidence</th></tr></thead><tbody id="history"></tbody></table></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let modelList=[], processing=false, previewURL;
+const percent=n=>(100*n).toFixed(1)+'%';
+function textElement(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
+function updateButton(){const selected=modelList.find(m=>m.model===$('model').value);$('submit').disabled=processing||!selected?.ready||!$('image').files.length;}
+async function refreshStatus(){
+  const res=await fetch('/api/status');if(!res.ok)throw Error('Could not read model status');
+  const data=await res.json();modelList=data.models;$('models').replaceChildren();$('model').replaceChildren();
+  for(const m of modelList){
+    const option=document.createElement('option');option.value=m.model;option.textContent=m.model+(m.ready?'':' (train first)');$('model').append(option);
+    const row=document.createElement('div');row.className='model';row.append(textElement('strong',m.model),textElement('span',m.metrics&&typeof m.metrics.accuracy==='number'?(m.metrics.synthetic_data?'Synthetic test accuracy: ':'Test accuracy: ')+percent(m.metrics.accuracy)+' ('+m.metrics.test_images+' images)':m.ready?'Checkpoint ready':'No checkpoint','muted'));$('models').append(row);
+  }
+  $('feedback').textContent=modelList.some(m=>m.ready)?'Select a trained model and an image.':'No trained checkpoints. Follow the README training instructions.';
+  const first=modelList.find(m=>m.ready);if(first)$('model').value=first.model;
+  updateButton();
+}
+async function refreshHistory(){const data=await (await fetch('/api/history')).json();$('history').replaceChildren();for(const row of data.predictions){const tr=document.createElement('tr');for(const x of [row.created_at,row.model,row.label,percent(row.confidence)])tr.append(textElement('td',x));$('history').append(tr);}if(!data.predictions.length){const tr=document.createElement('tr');const td=textElement('td','No predictions yet.','muted');td.colSpan=4;tr.append(td);$('history').append(tr);}}
+$('model').addEventListener('change',updateButton);
+$('image').addEventListener('change',()=>{if(previewURL)URL.revokeObjectURL(previewURL);const file=$('image').files[0];if(file){previewURL=URL.createObjectURL(file);$('preview').src=previewURL;$('preview').style.display='block';}else $('preview').style.display='none';updateButton();});
+$('predict').addEventListener('submit',async event=>{event.preventDefault();processing=true;updateButton();$('feedback').textContent='Analyzing…';$('result').replaceChildren();if($('overlay'))$('overlay').style.display='none';
+  try{const response=await fetch('/api/predict',{method:'POST',body:new FormData(event.target)});const data=await response.json();if(!response.ok)throw Error(data.error||'Prediction failed');
+    $('result').append(textElement('div',data.predicted_class,'metric'),textElement('p','Model score: '+percent(data.confidence)+' · '+data.model,'muted'));
+    if(data.synthetic_data)$('result').append(textElement('p','Synthetic-data checkpoint — demonstration only.','muted'));
+        const ranking=Object.entries(data.probabilities).sort((a,b)=>b[1]-a[1]);for(const [label,score] of ranking){$('result').append(textElement('p',label+' — '+percent(score)));const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('span');fill.style.width=percent(score);bar.append(fill);$('result').append(bar);}
+    if($('overlay')&&data.gradcam){$('overlay').src=data.gradcam;$('overlay').style.display='block';}
+    $('feedback').textContent='Complete. Scores are not diagnostic probabilities.';await refreshHistory();
+  }catch(err){$('feedback').textContent=err.message;}finally{processing=false;updateButton();}
+});
+Promise.all([refreshStatus(),refreshHistory()]).catch(e=>$('feedback').textContent=e.message);
+</script></body></html>

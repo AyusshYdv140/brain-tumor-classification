@@ -1,0 +1,30 @@
+{
+  "dataset": "Brain Tumor MRI, Mendeley Data V1",
+  "source": "https://data.mendeley.com/datasets/b4jzyz8wss/1",
+  "license": "CC BY 4.0",
+  "archive_sha256": "919aa2e92d6b945d1c5193a8e069c57612dedb5d040db1c6fa35ed655a61d7b3",
+  "split_policy": "Preserved source Testing split; stratified image-level validation from Training; exact duplicates removed.",
+  "patient_level_verified": false,
+  "seed": 42,
+  "counts": {
+    "train": {
+      "glioma": 1189,
+      "meningioma": 1107,
+      "notumor": 1193,
+      "pituitary": 1296
+    },
+    "val": {
+      "glioma": 132,
+      "meningioma": 123,
+      "notumor": 132,
+      "pituitary": 144
+    },
+    "test": {
+      "glioma": 299,
+      "meningioma": 301,
+      "notumor": 381,
+      "pituitary": 300
+    }
+  },
+  "duplicates_removed": 426
+}
